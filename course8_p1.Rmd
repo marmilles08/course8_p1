@@ -1,0 +1,113 @@
+
+---
+title: "Predicting How Well a Weight Lifting Exercise Is Performed"
+output: html_document
+---
+ 
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+```
+ 
+## Overview
+ 
+This report analyzes data from 6 people who were asked to perform a dumbbell biceps curl in five different ways, while sensors on the belt, forearm, arm and dumbbell recorded their movements. Four different models were tested. One of them, random forest, reached about 99.1% accuracy in cross validation, which made it a very good model, so other options such as combined models were not explored. On the testing data it did even better (99.49% accuracy).
+ 
+## Data
+ 
+Two datasets were provided for this assignment: a large one, used to build the models, and a second one with 20 test cases.
+ 
+```{r load-data}
+library(caret)
+library(randomForest)
+ 
+full_data <- read.csv("https://d396qusza40orc.cloudfront.net/predmachlearn/pml-training.csv",na.strings = c("NA", "", "#DIV/0!"))
+```
+ 
+## Cleaning
+ 
+The columns where more than 90% of the values were missing were removed, since the small share of data they did have (less than 10%) would contribute very little. The first 7 columns were also removed, since they are record information (row number, user name, timestamps and time windows) and do not describe the movement.
+ 
+```{r cleaning}
+missing <- colMeans(is.na(full_data))
+clean_data <- full_data[, missing <= 0.9]
+clean_data <- clean_data[, -(1:7)]
+clean_data$classe <- factor(clean_data$classe)
+```
+ 
+## Data split
+ 
+The large dataset was split into two parts: 75% for training and 25% for testing. The models were tried on the training part.
+ 
+```{r split}
+set.seed(7080)
+inTrain <- createDataPartition(clean_data$classe, p = .75, list = FALSE)
+training <- clean_data[inTrain, ]
+testing <- clean_data[-inTrain, ]
+```
+ 
+## Models and cross validation
+ 
+First, cross validation (5 folds) was set up with `trainControl`, and then 4 different models were tried: linear discriminant analysis, a classification tree, random forest and boosting. Although combining models was originally considered, one of them turned out to be so good that it did not make much sense to do it.
+ 
+```{r models, cache=TRUE}
+control <- trainControl(method = "cv", number = 5)
+ 
+set.seed(7080)
+lda <- train(classe ~ ., data = training, method = "lda", trControl = control)
+ 
+set.seed(7080)
+tree_model <- train(classe ~ ., data = training, method = "rpart", trControl = control)
+ 
+set.seed(7080)
+rf <- train(classe ~ ., data = training, method = "rf", trControl = control)
+ 
+set.seed(7080)
+gbm <- train(classe ~ ., data = training, method = "gbm", trControl = control,verbose = FALSE)
+```
+ 
+The first figure shows the accuracy of each of the tested models.
+ 
+```{r compare}
+accuracy <- c(LDA = max(lda$results$Accuracy),
+              Tree = max(tree_model$results$Accuracy),
+              RandomForest = max(rf$results$Accuracy),
+              Boosting = max(gbm$results$Accuracy))
+accuracy
+max(rf$results$Kappa)
+ 
+barplot(accuracy, ylim = c(0, 1), ylab = "Accuracy (cross validation)",
+        main = "Cross validation accuracy by model")
+```
+ 
+Accuracy and kappa were compared across the four models in cross validation. Random forest had the best values in both (accuracy 99.1%, kappa 0.989), so it was chosen.
+ 
+## Selected model
+ 
+The second figure shows the 10 most important variables of the chosen model. The most useful variable has a value of 100, and the others are compared with it.
+ 
+```{r importance}
+plot(varImp(rf), top = 10, main = "Top 10 most important variables")
+```
+ 
+The third figure shows how the errors in predicting `classe` decrease as the number of trees grows.
+ 
+```{r error-trees}
+plot(rf$finalModel, lty = 1, col = 1:6,
+     main = "Random forest error by number of trees")
+legend("topright", colnames(rf$finalModel$err.rate), col = 1:6, lty = 1)
+```
+ 
+## Expected out of sample error
+ 
+```{r test}
+pred <- predict(rf, testing)
+confusionMatrix(pred, testing$classe)
+```
+ 
+The out of sample error is expected to be close to the one measured on the testing data (0.51%, that is, 1 - 0.9949 = 0.0051). With new people, however, a higher error is expected, because the number of people analyzed is very small (only 6). Also, the data were split at random by row, so very similar moments of the same person ended up in both training and testing, which probably makes the 0.51% optimistic.
+ 
+## Reference
+ 
+Velloso, E., Bulling, A., Gellersen, H., Ugulino, W., & Fuks, H. (2013). Qualitative Activity Recognition of Weight Lifting Exercises. *Proceedings of the 4th Augmented Human International Conference*. <https://doi.org/10.1145/2459236.2459256>
+ 
+Data source: <http://web.archive.org/web/20161224072740/http:/groupware.les.inf.puc-rio.br/har>
